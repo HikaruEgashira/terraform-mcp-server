@@ -370,8 +370,10 @@ func TestTerraformContextMiddleware(t *testing.T) {
 			},
 		},
 		{
-			name:    "query params take priority over env vars (except token)",
-			headers: map[string]string{},
+			name: "query params take priority over env vars when the client sends its own token",
+			headers: map[string]string{
+				TerraformToken: "header-token",
+			},
 			queryParams: map[string]string{
 				TerraformAddress:       "https://query.terraform.io",
 				TerraformSkipTLSVerify: "true",
@@ -384,7 +386,7 @@ func TestTerraformContextMiddleware(t *testing.T) {
 			expectedStatus: http.StatusOK,
 			expectedContextVals: map[string]string{
 				TerraformAddress:       "https://query.terraform.io",
-				TerraformToken:         "env-token", // From env since not in query
+				TerraformToken:         "header-token",
 				TerraformSkipTLSVerify: "true",
 			},
 		},
@@ -450,19 +452,20 @@ func TestTerraformContextMiddleware(t *testing.T) {
 			name: "mixed sources - headers override query params, query params override env",
 			headers: map[string]string{
 				TerraformAddress: "https://header.terraform.io", // Header wins
+				TerraformToken:   "header-token",                // Header wins
 			},
 			queryParams: map[string]string{
 				TerraformSkipTLSVerify: "true", // Query param wins over env
 			},
 			envVars: map[string]string{
 				TerraformAddress:       "https://env.terraform.io", // Overridden by header
-				TerraformToken:         "env-token",                // Used since not in header/query
+				TerraformToken:         "env-token",                // Overridden by header
 				TerraformSkipTLSVerify: "false",                   // Overridden by query param
 			},
 			expectedStatus: http.StatusOK,
 			expectedContextVals: map[string]string{
 				TerraformAddress:       "https://header.terraform.io",
-				TerraformToken:         "env-token",
+				TerraformToken:         "header-token",
 				TerraformSkipTLSVerify: "true",
 			},
 		},
