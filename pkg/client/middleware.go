@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/textproto"
 	"os"
 	"strings"
 
@@ -125,40 +124,51 @@ func NewSecurityHandler(handler http.Handler, allowedOrigins []string, corsMode 
 	}
 }
 
-// TerraformContextMiddleware adds Terraform-related header values to the request context
-// This middleware extracts Terraform configuration from HTTP headers, query parameters,
-// or environment variables and adds them to the request context for use by MCP tools
+// TerraformContextMiddleware adds Terraform-related values to the request context for use by MCP tools.
+//
+// The token is read from the HTTP header, then from the server environment. The address and the TLS
+// verification setting are read from the HTTP header, then the query parameter, then the environment.
+// When the token comes from the server environment, client-supplied values for those two settings are
+// ignored, because the destination of the server's own credential is for the operator to decide.
 func TerraformContextMiddleware(logger *log.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			requiredHeaders := []string{TerraformAddress, TerraformToken, TerraformSkipTLSVerify}
-			ctx := r.Context()
-			for _, header := range requiredHeaders {
-				// Priority order: HTTP header -> Query parameter -> Environment variable
-				headerValue := r.Header.Get(textproto.CanonicalMIMEHeaderKey(header))
+			query := r.URL.Query()
 
-				if headerValue == "" {
-					headerValue = r.URL.Query().Get(header)
+			clientToken := r.Header.Get(TerraformToken)
+			if clientToken == "" && query.Get(TerraformToken) != "" {
+				// Explicitly disallow TerraformToken in query parameters for security reasons
+				logger.Info(fmt.Sprintf("Terraform token was provided in query parameters by client %v, terminating request", r.RemoteAddr))
+				http.Error(w, "Terraform token should not be provided in query parameters for security reasons, use the terraform_token header", http.StatusBadRequest)
+				return
+			}
 
-					// Explicitly disallow TerraformToken in query parameters for security reasons
-					if header == TerraformToken && headerValue != "" {
-						logger.Info(fmt.Sprintf("Terraform token was provided in query parameters by client %v, terminating request", r.RemoteAddr))
-						http.Error(w, "Terraform token should not be provided in query parameters for security reasons, use the terraform_token header", http.StatusBadRequest)
-						return
-					}
+			token := clientToken
+			if token == "" {
+				token = utils.GetEnv(TerraformToken, "")
+			}
+			usesServerToken := clientToken == "" && token != ""
+
+			ctx := context.WithValue(r.Context(), contextKey(TerraformToken), token)
+			if token != "" {
+				logger.Debug("Terraform token provided via request context")
+			}
+
+			for _, setting := range []string{TerraformAddress, TerraformSkipTLSVerify} {
+				value := r.Header.Get(setting)
+				if value == "" {
+					value = query.Get(setting)
 				}
-
-				if headerValue == "" {
-					headerValue = utils.GetEnv(header, "")
+				if value != "" && usesServerToken {
+					logger.Warnf("Ignoring client-supplied %s because the request uses the server's Terraform token", setting)
+					value = ""
 				}
+				if value == "" {
+					value = utils.GetEnv(setting, "")
+				}
+				ctx = context.WithValue(ctx, contextKey(setting), value)
 
-				// Add to context using the header name as key
-				ctx = context.WithValue(ctx, contextKey(header), headerValue)
-
-				// Log the source of the configuration (without exposing sensitive values)
-				if header == TerraformToken && headerValue != "" {
-					logger.Debug("Terraform token provided via request context")
-				} else if header == TerraformAddress && headerValue != "" {
+				if setting == TerraformAddress && value != "" {
 					logger.Debug("Terraform address configured via request context")
 				}
 			}

@@ -47,6 +47,11 @@ Modern HTTP-based transport supporting both direct HTTP requests and Server-Sent
 | `MCP_SESSION_MODE` | Session mode: `stateful` or `stateless` | `stateful` |
 | `MCP_ALLOWED_ORIGINS` | Comma-separated list of allowed origins for CORS | `""` (empty) |
 | `MCP_CORS_MODE` | CORS mode: `strict`, `development`, or `disabled` | `strict` |
+| `TFE_TOKEN` | HCP Terraform/Terraform Enterprise token used when the client does not send its own | `""` (empty) |
+| `TFE_ADDRESS` | HCP Terraform/Terraform Enterprise address | `https://app.terraform.io` |
+| `TFE_SKIP_VERIFY` | Skip TLS verification when connecting to the address above | `false` |
+
+A client can send `TFE_ADDRESS` and `TFE_SKIP_VERIFY` as HTTP headers or query parameters, and `TFE_TOKEN` as an HTTP header. When a request has no `TFE_TOKEN` header and the server's `TFE_TOKEN` is used, the client's `TFE_ADDRESS` and `TFE_SKIP_VERIFY` are ignored and the server's own settings apply.
 
 ## Command Line Options
 
